@@ -1,0 +1,274 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local camera = workspace.CurrentCamera
+
+-- Clean old GUI if it exists
+local oldGui = playerGui:FindFirstChild("RXVI_AIMBOT")
+if oldGui then oldGui:Destroy() end
+
+-- Create ScreenGui
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "RXVI_AIMBOT"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+-- Main Frame (height increased to 140)
+local frame = Instance.new("Frame")
+frame.Name = "MainFrame"
+frame.Size = UDim2.new(0, 200, 0, 140)
+frame.Position = UDim2.new(0.5, -100, 0.5, -50)
+frame.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+frame.BorderSizePixel = 0
+frame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 12)
+corner.Parent = frame
+
+-- Title Label
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 30)
+title.BackgroundTransparency = 1
+title.Text = "RXVI AIMBOT"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 18
+title.TextColor3 = Color3.fromRGB(230, 230, 230)
+title.Parent = frame
+
+-- Lock Button
+local lockButton = Instance.new("TextButton")
+lockButton.Size = UDim2.new(0.6, 0, 0, 40)
+lockButton.Position = UDim2.new(0.2, 0, 0.5, -20)
+lockButton.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+lockButton.TextColor3 = Color3.fromRGB(235, 235, 235)
+lockButton.Font = Enum.Font.GothamBold
+lockButton.TextSize = 20
+lockButton.Text = "Lock On🔐"
+lockButton.Parent = frame
+
+local buttonCorner = Instance.new("UICorner")
+buttonCorner.CornerRadius = UDim.new(0, 10)
+buttonCorner.Parent = lockButton
+
+-- ESP Button (added below Lock Button)
+local espButton = Instance.new("TextButton")
+espButton.Size = UDim2.new(0.6, 0, 0, 40)
+espButton.Position = UDim2.new(0.2, 0, 0.5, 30) -- below Lock button
+espButton.BackgroundColor3 = Color3.fromRGB(50, 50, 50)
+espButton.TextColor3 = Color3.fromRGB(235, 235, 235)
+espButton.Font = Enum.Font.GothamBold
+espButton.TextSize = 20
+espButton.Text = "ESP👤"
+espButton.Parent = frame
+
+local espButtonCorner = Instance.new("UICorner")
+espButtonCorner.CornerRadius = UDim.new(0, 10)
+espButtonCorner.Parent = espButton
+
+-- FOV Circle (initially hidden)
+local fovCircle = Instance.new("Frame")
+fovCircle.Name = "FOVCircle"
+fovCircle.AnchorPoint = Vector2.new(0.5, 0.5)
+fovCircle.Size = UDim2.new(0, 150, 0, 150)
+fovCircle.Position = UDim2.new(0.5, 0, 0.5, 0)
+fovCircle.BackgroundTransparency = 1
+fovCircle.Parent = screenGui
+fovCircle.Visible = false
+
+local border = Instance.new("Frame")
+border.Size = UDim2.new(1, 4, 1, 4)
+border.Position = UDim2.new(-0.02, -2, -0.02, -2)
+border.BackgroundColor3 = Color3.new(1, 0, 0) -- red outline
+border.BorderSizePixel = 0
+border.Parent = fovCircle
+border.ZIndex = 2
+
+local borderCorner = Instance.new("UICorner")
+borderCorner.CornerRadius = UDim.new(1, 0)
+borderCorner.Parent = border
+
+-- Variables
+local locked = false
+local targetPlayer = nil
+local espEnabled = false
+local espLabels = {}
+
+-- Find closest player in FOV
+local function getClosestPlayer()
+    local closestDist = math.huge
+    local closestPlayer = nil
+
+    for _, otherPlayer in pairs(Players:GetPlayers()) do
+        if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("HumanoidRootPart") and otherPlayer.Character:FindFirstChild("Humanoid") and otherPlayer.Character.Humanoid.Health > 0 then
+            local rootPart = otherPlayer.Character.HumanoidRootPart
+            local screenPos, onScreen = camera:WorldToViewportPoint(rootPart.Position)
+            if onScreen then
+                local screenCenter = Vector2.new(camera.ViewportSize.X/2, camera.ViewportSize.Y/2)
+                local dist = (Vector2.new(screenPos.X, screenPos.Y) - screenCenter).Magnitude
+
+                if dist <= fovCircle.AbsoluteSize.X / 2 and dist < closestDist then
+                    closestDist = dist
+                    closestPlayer = otherPlayer
+                end
+            end
+        end
+    end
+
+    return closestPlayer
+end
+
+-- Lock camera onto target
+local function lockCameraToTarget(target)
+    if not target or not target.Character then return end
+    RunService:BindToRenderStep("CameraLock", Enum.RenderPriority.Camera.Value + 1, function()
+        if locked and target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") then
+            local rootPos = target.Character.HumanoidRootPart.Position
+            local cameraPos = camera.CFrame.Position
+            camera.CFrame = CFrame.new(cameraPos, rootPos + Vector3.new(0, 2, 0))
+        else
+            RunService:UnbindFromRenderStep("CameraLock")
+        end
+    end)
+end
+
+-- Create ESP Billboard for player
+local function createESPForPlayer(otherPlayer)
+    if espLabels[otherPlayer] then return end
+    if not otherPlayer.Character or not otherPlayer.Character:FindFirstChild("Head") then return end
+
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESPName"
+    billboard.Adornee = otherPlayer.Character.Head
+    billboard.Size = UDim2.new(0, 100, 0, 30)
+    billboard.StudsOffset = Vector3.new(0, 2.5, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Parent = otherPlayer.Character.Head
+
+    local nameLabel = Instance.new("TextLabel")
+    nameLabel.BackgroundTransparency = 1
+    nameLabel.Size = UDim2.new(1, 0, 1, 0)
+    nameLabel.Text = otherPlayer.Name
+    nameLabel.TextColor3 = Color3.fromRGB(255, 255, 0) -- yellow
+    nameLabel.Font = Enum.Font.GothamBold
+    nameLabel.TextSize = 18
+    nameLabel.Parent = billboard
+
+    espLabels[otherPlayer] = billboard
+end
+
+local function removeESP()
+    for _, billboard in pairs(espLabels) do
+        if billboard and billboard.Parent then
+            billboard:Destroy()
+        end
+    end
+    espLabels = {}
+end
+
+local function updateESP()
+    if espEnabled then
+        -- Add ESP for all players except local
+        for _, otherPlayer in pairs(Players:GetPlayers()) do
+            if otherPlayer ~= player and otherPlayer.Character and otherPlayer.Character:FindFirstChild("Head") then
+                createESPForPlayer(otherPlayer)
+            end
+        end
+    else
+        removeESP()
+    end
+end
+
+-- Update ESP when players join or their character respawns
+Players.PlayerAdded:Connect(function(newPlayer)
+    newPlayer.CharacterAdded:Connect(function()
+        if espEnabled then
+            createESPForPlayer(newPlayer)
+        end
+    end)
+end)
+
+Players.PlayerRemoving:Connect(function(leavingPlayer)
+    if espLabels[leavingPlayer] then
+        espLabels[leavingPlayer]:Destroy()
+        espLabels[leavingPlayer] = nil
+    end
+end)
+
+-- Lock Button click handler
+lockButton.MouseButton1Click:Connect(function()
+    if not locked then
+        -- Lock on
+        fovCircle.Visible = true
+        locked = true
+        targetPlayer = getClosestPlayer()
+
+        if targetPlayer then
+            lockCameraToTarget(targetPlayer)
+            lockButton.Text = "Lock Off🔓"
+        else
+            locked = false
+            fovCircle.Visible = false
+            lockButton.Text = "Lock On🔐"
+            print("No player detected within FOV!")
+        end
+    else
+        -- Unlock
+        locked = false
+        targetPlayer = nil
+        fovCircle.Visible = false
+        lockButton.Text = "Lock On🔐"
+        RunService:UnbindFromRenderStep("CameraLock")
+    end
+end)
+
+-- ESP Button click handler
+espButton.MouseButton1Click:Connect(function()
+    espEnabled = not espEnabled
+    if espEnabled then
+        espButton.Text = "UN ESP👤"
+        updateESP()
+    else
+        espButton.Text = "ESP👤"
+        removeESP()
+    end
+end)
+
+-- Make frame draggable
+local dragging, dragInput, dragStart, startPos
+
+local function update(input)
+    local delta = input.Position - dragStart
+    frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X,
+                              startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+
+frame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or
+       input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = frame.Position
+
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+frame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or
+       input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        update(input)
+    end
+end)
